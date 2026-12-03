@@ -45,6 +45,7 @@
       cardName: document.getElementById("card-name"),
       cardMsg: document.getElementById("card-msg"),
       external: document.getElementById("external-layer"),
+      youtube: document.getElementById("youtube-layer"),
       snow: document.getElementById("tuner-snow"),
       blank: document.getElementById("tuner-blank"),
       bug: document.getElementById("channel-bug"),
@@ -211,6 +212,8 @@
     // keeps its dial on the channel. A no-op on a tube.
     const set = window.Cable82Set.create({ cfg, dial, tune: (n) => setNumber(n) });
     const video = window.Cable82Video.create({ layer: L.video, library, soundLevel, card });
+    // A youtube channel finds its picture behind the static, counted like a cut.
+    const youtube = window.Cable82YouTube.create({ layer: L.youtube, soundLevel, card, cover: { show: snowShow, hide: snowHide } });
 
     // ---------------- the router
     let dialIndex = 0;
@@ -240,6 +243,11 @@
       if (channel.type === "guide") {
         guide.start();
         stops.push(guide.stop);
+        return stops;
+      }
+      if (channel.type === "youtube") {
+        youtube.start(channel);
+        stops.push(youtube.stop);
         return stops;
       }
       if (channel.type === "external") {
@@ -330,6 +338,7 @@
     // louder and softer move one cell of the meter and stop at the ends.
     function applySound() {
       video.applySound();
+      youtube.applySound();
       board.setSoundLevel(soundLevel());
     }
     // The level is drawn, not written: a row of cells that fill as the key

@@ -745,6 +745,9 @@
     if (channel.type === "guide") return { title: "PROGRAM GUIDE", kind: "guide" };
     if (channel.type === "bulletin") return { title: "COMMUNITY BULLETIN BOARD", kind: "bulletin" };
     if (channel.type === "external") return { title: "LIVE", kind: "external" };
+    // A channel's live stream is LIVE; one video is its title, looked up when
+    // the address was entered, or YOUTUBE when there was none to find.
+    if (channel.type === "youtube") return { title: channel.channel ? "LIVE" : channel.title || "YOUTUBE", kind: "youtube" };
     const state = airState(channel, date);
     if (!state.onAir) return { title: "OFF AIR", kind: "offair" };
     const files = (lib && lib.files) || [];

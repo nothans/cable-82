@@ -106,6 +106,7 @@ Dotfiles (the caches) and anything above the checkout are never served.
 | `GET /api/feed/<id>` | A configured RSS or Atom feed, fetched server-side. Only ids in `config.json` exist; the URL never crosses the wire, so the proxy cannot be pointed anywhere else. The last good copy is served (with `x-cable82-stale: 1`) when the source is down; `502` when there is none |
 | `GET /api/weather` | Current conditions for the configured location from Open-Meteo: `tempNow`, `condition`, `tempHi`, `tempLo`, `wind`, `sunrise`, `sunset`, in the configured units (`tempUnit`, `windUnit`). Last good copy on a blip; `503` until a location is set |
 | `GET /api/geocode?q=<place>` | Up to five matches for a place name, each with `name`, `admin1`, `country`, `latitude`, `longitude`, `timezone`, for the control room's location search |
+| `GET /api/youtube?url=<address>` | What a YouTube address points at, for the control room to save with a `youtube` channel: `{"video":"…","title":"…"}` for a video (the title from YouTube's oEmbed) or `{"channel":"UC…","title":"…"}` for a channel, with an @handle looked up on its YouTube page. The title is left out when it cannot be found. `400` for an address that is not YouTube's or a handle with no channel; `502` when YouTube does not answer |
 | `GET /api/cheerlights` | `{"color":"purple"}`, the latest [CheerLights](https://cheerlights.com) color name; `503` while CheerLights is switched off |
 | `GET /api/music` | `{"tracks":[{"file":"…","url":"music/…"}]}`: the audio files in `music/`, in order |
 

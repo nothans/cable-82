@@ -35,6 +35,22 @@ const upstream = http.createServer((req, res) => {
       res.writeHead(200, { "content-type": "application/rss+xml" });
       res.end(RSS_OK);
     }
+  } else if (req.url.startsWith("/yt/oembed")) {
+    // YouTube's oEmbed: one known video, anything else is 404.
+    if (req.url.includes(encodeURIComponent("watch?v=dQw4w9WgXcQ"))) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ title: "Saturday \u2014 Morning Live" })); // a dash the board's font lacks
+    } else {
+      res.writeHead(404);
+      res.end("Not Found");
+    }
+  } else if (req.url === "/yt/@cheerlights" || req.url === "/yt/channel/UCg6VfojYE8k2cTLfA64fOTw") {
+    // A channel page: the canonical link names its id, og:title its name.
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end('<html><head><link rel="canonical" href="https://www.youtube.com/channel/UCg6VfojYE8k2cTLfA64fOTw"><meta property="og:title" content="CheerLights &amp; Friends"></head></html>');
+  } else if (req.url.startsWith("/yt/")) {
+    res.writeHead(404);
+    res.end("Not Found");
   } else if (req.url.startsWith("/geo")) {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({
@@ -133,6 +149,7 @@ before(async () => {
     weatherApiBase: `http://127.0.0.1:${upstreamPort}/wx`,
     geocodeApiBase: `http://127.0.0.1:${upstreamPort}/geo`,
     cheerlightsApiBase: `http://127.0.0.1:${upstreamPort}/cheer`,
+    youtubeBase: `http://127.0.0.1:${upstreamPort}/yt`,
   });
   await new Promise((r) => app.listen(0, "127.0.0.1", r));
   base = "http://127.0.0.1:" + app.address().port;
@@ -151,6 +168,15 @@ test("serves index.html at /", async () => {
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-type"), /text\/html/);
   assert.match(await r.text(), /CABLE 82/);
+});
+
+test("pages forbid the camera and microphone to themselves and their frames", async () => {
+  for (const p of ["/", "/config", "/remote-control"]) {
+    const r = await fetch(base + p);
+    assert.equal(r.headers.get("permissions-policy"), "camera=(), microphone=(), display-capture=()", p);
+  }
+  const css = await fetch(base + "/style.css");
+  assert.equal(css.headers.get("permissions-policy"), null, "only pages carry it");
 });
 
 test("serves the remote at /remote-control", async () => {
@@ -995,6 +1021,77 @@ test("schema drops traversal folders and urlless externals", async () => {
     ],
   });
   assert.deepEqual(r.cfg.channels.map((c) => c.number), [7]);
+});
+
+test("parseYouTube reads every kind of YouTube address", () => {
+  const { parseYouTube } = require("../config-schema.js");
+  const V = "dQw4w9WgXcQ", C = "UCg6VfojYE8k2cTLfA64fOTw";
+  const cases = [
+    [V, { video: V }],
+    ["https://www.youtube.com/watch?v=" + V + "&t=42", { video: V }],
+    ["youtube.com/watch?v=" + V, { video: V }],
+    ["https://m.youtube.com/watch?v=" + V, { video: V }],
+    ["https://youtu.be/" + V + "?si=abc", { video: V }],
+    ["https://www.youtube.com/live/" + V, { video: V }],
+    ["https://www.youtube.com/embed/" + V, { video: V }],
+    ["https://www.youtube-nocookie.com/embed/" + V, { video: V }],
+    ["https://www.youtube.com/shorts/" + V, { video: V }],
+    [C, { channel: C }],
+    ["https://www.youtube.com/channel/" + C, { channel: C }],
+    ["https://www.youtube.com/channel/" + C + "/live", { channel: C }],
+    ["https://www.youtube.com/embed/live_stream?channel=" + C, { channel: C }],
+    ["https://www.youtube.com/@cheerlights/live", { handle: "@cheerlights" }],
+    ["@cheerlights", { handle: "@cheerlights" }],
+  ];
+  for (const [input, want] of cases) assert.deepEqual(parseYouTube(input), want, input);
+  for (const bad of ["", "   ", "https://example.com/watch?v=" + V, "https://www.youtube.com/watch?v=short", "https://youtu.be/", "https://www.youtube.com/feed/subscriptions", "javascript:alert(1)", null, 42]) {
+    assert.equal(parseYouTube(bad), null, String(bad));
+  }
+});
+
+test("schema keeps youtube channels by what they point at", () => {
+  const { validateConfig } = require("../config-schema.js");
+  const C = "UCg6VfojYE8k2cTLfA64fOTw";
+  const r = validateConfig({
+    channels: [
+      { number: 20, type: "youtube", url: "https://youtu.be/dQw4w9WgXcQ", fit: "fill", title: "A \u2014 Title" },
+      { number: 21, type: "youtube", url: "https://www.youtube.com/@cheerlights/live", channel: C },
+      { number: 22, type: "youtube", url: "https://www.youtube.com/@cheerlights/live" },
+      { number: 23, type: "youtube", url: "https://example.com/" },
+      { number: 24, type: "youtube", channel: C, fit: "sideways" },
+      { number: 25, type: "youtube", url: "https://youtu.be/dQw4w9WgXcQ", channel: C },
+    ],
+  });
+  const by = Object.fromEntries(r.cfg.channels.map((c) => [c.number, c]));
+  assert.deepEqual(Object.keys(by).map(Number), [20, 21, 24, 25]);
+  assert.equal(by[20].video, "dQw4w9WgXcQ");
+  assert.equal(by[20].fit, "fill");
+  assert.equal(by[20].title, "A - Title");
+  assert.equal(by[21].channel, C, "a handle keeps the channel id the control room looked up");
+  assert.equal(by[21].video, undefined);
+  assert.equal(by[24].channel, C);
+  assert.equal(by[24].fit, "fit", "an unknown fit falls back to the whole picture");
+  assert.equal(by[25].video, "dQw4w9WgXcQ", "the address wins over a stale channel id");
+  assert.equal(by[25].channel, undefined);
+  assert.ok(r.errors.some((e) => /CHANNEL 22: YOUTUBE @CHEERLIGHTS NOT LOOKED UP/.test(e)));
+  assert.ok(r.errors.some((e) => /CHANNEL 23: YOUTUBE WITHOUT A VIDEO OR CHANNEL ADDRESS/.test(e)));
+});
+
+test("GET /api/youtube looks up videos, channels, and handles", async () => {
+  const get = async (u) => {
+    const r = await fetch(base + "/api/youtube?url=" + encodeURIComponent(u));
+    return { status: r.status, body: r.headers.get("content-type").includes("json") ? await r.json() : await r.text() };
+  };
+  assert.deepEqual(await get("https://youtu.be/dQw4w9WgXcQ"), { status: 200, body: { video: "dQw4w9WgXcQ", title: "Saturday - Morning Live" } });
+  assert.deepEqual(await get("https://youtu.be/aaaaaaaaaaa"), { status: 200, body: { video: "aaaaaaaaaaa" } }, "no title is not an error");
+  assert.deepEqual(await get("https://www.youtube.com/@cheerlights/live"), { status: 200, body: { channel: "UCg6VfojYE8k2cTLfA64fOTw", title: "CheerLights & Friends" } });
+  assert.deepEqual(await get("UCg6VfojYE8k2cTLfA64fOTw"), { status: 200, body: { channel: "UCg6VfojYE8k2cTLfA64fOTw", title: "CheerLights & Friends" } });
+  assert.deepEqual(await get("UCaaaaaaaaaaaaaaaaaaaaaa"), { status: 200, body: { channel: "UCaaaaaaaaaaaaaaaaaaaaaa" } }, "a channel id needs no lookup to play");
+  const missing = await get("@nobody-here");
+  assert.equal(missing.status, 400);
+  assert.match(missing.body, /NO YOUTUBE CHANNEL FOUND FOR @NOBODY-HERE/);
+  const notYt = await get("https://example.com/x");
+  assert.equal(notYt.status, 400);
 });
 
 test("GET /api/channels lists folders and naturally sorts playlists", async () => {

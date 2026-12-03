@@ -28,7 +28,7 @@ Every channel has:
 | --- | --- |
 | `number` | 0 to 999, unique. 0 is a real channel (the guide lives there out of the box) |
 | `name` | Up to 40 characters. Empty means the station name for a bulletin channel, the preview name for a guide, `CHANNEL N` otherwise |
-| `type` | `bulletin`, `video`, `guide`, or `external` |
+| `type` | `bulletin`, `video`, `guide`, `external`, or `youtube` |
 | `enabled` | `false` takes it off the dial without deleting it |
 
 A `video` channel adds:
@@ -47,6 +47,18 @@ A `video` channel adds:
 | `title` | The one name, when `titles` is `fixed`. Empty means the channel's own name | the channel name |
 
 An `external` channel adds `url`, an `http` or `https` address framed full screen.
+
+A `youtube` channel adds:
+
+| Key | What it does | Default |
+| --- | --- | --- |
+| `url` | The address as entered: a video link or a channel's address. See [YouTube channels](channels.md#youtube-channels) | required, unless `video` or `channel` is set |
+| `video` | The 11-character id of the video it plays, taken from `url` | from `url` |
+| `channel` | The `UC...` id of the channel whose live stream it plays. An @handle in `url` needs this; the control room fills it in from `GET /api/youtube` | from `url` |
+| `fit` | `fit` shows the whole picture with bars above and below, `fill` crops the sides to fill the glass | `fit` |
+| `title` | What the guide calls a video, up to 80 characters, filled in by the control room | none |
+
+When `url` names a video or a channel id, `url` decides what plays, whatever `video` or `channel` say.
 A `guide` channel takes its settings from `preview` below.
 
 ## The tuner

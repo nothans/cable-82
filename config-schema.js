@@ -47,8 +47,47 @@
 
   // Channels: the dial. bulletin is the classic CABLE 82 board, video is a
   // folder of files played on the broadcast clock, external is a URL in a
-  // frame (how ws4kp joins the dial without being absorbed).
-  const CHANNEL_TYPES = new Set(["bulletin", "video", "guide", "external"]);
+  // frame (how ws4kp joins the dial without being absorbed), youtube is a
+  // YouTube video or a channel's live stream, played full screen with the
+  // set's own volume and none of YouTube's controls.
+  const CHANNEL_TYPES = new Set(["bulletin", "video", "guide", "external", "youtube"]);
+  const YOUTUBE_FITS = new Set(["fit", "fill"]);
+
+  // What a YouTube address points at: { video } for one video (a watch,
+  // youtu.be, live, embed, or shorts link, or a bare 11-character id),
+  // { channel } for whatever a channel has live (a /channel/UC... link, an
+  // embed live_stream link, or a bare UC id), { handle } for an @handle
+  // link, which only the server can turn into a channel id, or null.
+  const YT_VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
+  const YT_CHANNEL_RE = /^UC[A-Za-z0-9_-]{22}$/;
+  const YT_HANDLE_RE = /^@[A-Za-z0-9._-]{3,100}$/;
+  function parseYouTube(input) {
+    const s = typeof input === "string" ? input.trim() : "";
+    if (!s) return null;
+    if (YT_VIDEO_RE.test(s)) return { video: s };
+    if (YT_CHANNEL_RE.test(s)) return { channel: s };
+    if (YT_HANDLE_RE.test(s)) return { handle: s };
+    let u;
+    try {
+      u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s);
+    } catch (e) {
+      return null;
+    }
+    const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, "");
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (host === "youtu.be") return parts[0] && YT_VIDEO_RE.test(parts[0]) ? { video: parts[0] } : null;
+    if (host !== "youtube.com" && host !== "youtube-nocookie.com") return null;
+    const v = u.searchParams.get("v");
+    if (parts[0] === "watch") return v && YT_VIDEO_RE.test(v) ? { video: v } : null;
+    if (parts[0] === "embed" && parts[1] === "live_stream") {
+      const c = u.searchParams.get("channel");
+      return c && YT_CHANNEL_RE.test(c) ? { channel: c } : null;
+    }
+    if (["live", "embed", "shorts", "v"].includes(parts[0])) return parts[1] && YT_VIDEO_RE.test(parts[1]) ? { video: parts[1] } : null;
+    if (parts[0] === "channel") return parts[1] && YT_CHANNEL_RE.test(parts[1]) ? { channel: parts[1] } : null;
+    if (parts[0] && YT_HANDLE_RE.test(parts[0])) return { handle: parts[0] };
+    return null;
+  }
   const OFFAIR_MODES = new Set(["testcard", "bars", "snow", "bulletin"]);
   // What an unnamed channel is called: the station for the board, the
   // preview name for the guide, its number for anything else.
@@ -587,6 +626,33 @@
         }
         ch.url = url.slice(0, 300);
       }
+      if (c.type === "youtube") {
+        // The address as typed is kept for the control room; what plays is
+        // the video or channel id it points at. An @handle needs the
+        // server to look up its channel id (the control room does that on
+        // entry and sends it as channel), so a bare handle is skipped.
+        const url = typeof c.url === "string" ? c.url.trim().slice(0, 300) : "";
+        const parsed = parseYouTube(url) || {};
+        let video = parsed.video || "";
+        let channelId = parsed.channel || "";
+        if (parsed.handle && typeof c.channel === "string" && YT_CHANNEL_RE.test(c.channel)) channelId = c.channel;
+        if (!url) {
+          if (typeof c.video === "string" && YT_VIDEO_RE.test(c.video)) video = c.video;
+          else if (typeof c.channel === "string" && YT_CHANNEL_RE.test(c.channel)) channelId = c.channel;
+        }
+        if (!video && !channelId) {
+          errors.push("CHANNEL " + number + ": " + (parsed.handle
+            ? "YOUTUBE " + parsed.handle.toUpperCase() + " NOT LOOKED UP YET (ENTER IT IN THE CONTROL ROOM), SKIPPED"
+            : "YOUTUBE WITHOUT A VIDEO OR CHANNEL ADDRESS, SKIPPED"));
+          continue;
+        }
+        if (url) ch.url = url;
+        if (video) ch.video = video;
+        else ch.channel = channelId;
+        ch.fit = YOUTUBE_FITS.has(c.fit) ? c.fit : "fit";
+        const title = sanitize(c.title, 80);
+        if (title) ch.title = title;
+      }
       seen.add(number);
       out.push(ch);
     }
@@ -824,6 +890,7 @@
     GUIDE,
     windowSegments,
     validateConfig,
+    parseYouTube,
     FAUX_SETS,
     FAUX_SLIDERS,
   };

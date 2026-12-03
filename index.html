@@ -60,6 +60,9 @@
       <video playsinline disableRemotePlayback disablePictureInPicture x-webkit-airplay="deny"></video>
       <video playsinline disableRemotePlayback disablePictureInPicture x-webkit-airplay="deny" hidden></video>
     </div>
+    <!-- A youtube channel's player. Before the card in the stack, so an
+         off-air card for the channel shows over it. -->
+    <div id="youtube-layer" hidden></div>
     <div id="card-layer" hidden>
       <div id="card-bars"></div>
       <div id="card-clock">--:--</div>
@@ -144,6 +147,7 @@
 <script src="board.js"></script>
 <script src="guide.js"></script>
 <script src="video.js"></script>
+<script src="youtube.js"></script>
 <script src="set.js"></script>
 <script src="tuner.js"></script>
 <script src="jarvis.js"></script>

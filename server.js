@@ -290,6 +290,47 @@ async function fetchWithCap(url, timeoutMs, maxBytes) {
   return { body: Buffer.concat(chunks), type: r.headers.get("content-type") || "application/xml" };
 }
 
+// A GET for YouTube's pages. YouTube answers with more header bytes than
+// fetch() accepts (Node's 16 KB limit, UND_ERR_HEADERS_OVERFLOW on the Pi),
+// so this one goes through http(s).get with room for them. Follows up to
+// five redirects, gives up after timeoutMs, and stops reading at maxBytes.
+function getPage(url, timeoutMs, maxBytes, redirects = 5) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const mod = u.protocol === "http:" ? require("http") : require("https");
+    const req = mod.get(u, {
+      maxHeaderSize: 256 * 1024,
+      timeout: timeoutMs,
+      headers: { "user-agent": "cable-82/1.0 (community bulletin board channel)", accept: "text/html, application/json;q=0.9, */*;q=0.1" },
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        if (redirects <= 0) return reject(new Error("too many redirects"));
+        return resolve(getPage(new URL(res.headers.location, u).href, timeoutMs, maxBytes, redirects - 1));
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error("upstream HTTP " + res.statusCode));
+      }
+      const chunks = [];
+      let total = 0;
+      res.on("data", (c) => {
+        total += c.length;
+        if (total > maxBytes) {
+          req.destroy();
+          reject(new Error("page exceeds " + maxBytes + " byte cap"));
+          return;
+        }
+        chunks.push(c);
+      });
+      res.on("end", () => resolve({ body: Buffer.concat(chunks) }));
+      res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error("timed out")));
+    req.on("error", reject);
+  });
+}
+
 let mockCounter = 0;
 function mockBody(id) {
   const dir = path.join(ROOT, "test", "mock-feeds");
@@ -335,6 +376,11 @@ function createApp(opts = {}) {
       geocodeApiBase: "https://geocoding-api.open-meteo.com/v1/search",
       // CheerLights (cheerlights.com): the latest global color, one JSON fetch.
       cheerlightsApiBase: "https://api.thingspeak.com/channels/1417/feeds/last.json",
+      // YouTube, for looking up what a youtube channel's address points at
+      // (an @handle's channel id, a title for the guide) when it is entered.
+      // Never on the playing path. Overridable so tests can mock it.
+      youtubeBase: "https://www.youtube.com",
+      maxYoutubePageBytes: 4 * 1024 * 1024,
       // Jarvis speaks through espeak-ng when it is installed. null, or a
       // program that is not there, leaves Jarvis on screen without a voice.
       espeak: "espeak-ng",
@@ -500,6 +546,44 @@ function createApp(opts = {}) {
   // Geocode a place name into coordinates + timezone for the control room.
   // Only the search string varies; the host and path are fixed here, so this
   // can't be pointed anywhere else.
+  // What a YouTube address points at, for the control room to save with a
+  // youtube channel: { video, title } for one video (its title from YouTube's
+  // oEmbed), or { channel, title } for a channel's live stream (an @handle
+  // looked up on its page, which names its channel id as the canonical link;
+  // the title is the channel's name). A title that cannot be found is left
+  // out; an address that is not YouTube's, or a handle with no channel, is a 400.
+  async function handleYouTube(input, res) {
+    const parsed = SCHEMA.parseYouTube(String(input || "").slice(0, 300));
+    if (!parsed) return send(res, 400, "NOT A YOUTUBE VIDEO OR CHANNEL ADDRESS");
+    const base = o.youtubeBase.replace(/\/+$/, "");
+    const reply = (obj) => {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify(obj));
+    };
+    if (parsed.video) {
+      let title = "";
+      try {
+        const got = await getPage(base + "/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + parsed.video), o.upstreamTimeoutMs, o.maxFeedBytes);
+        title = SCHEMA.sanitize(String(JSON.parse(got.body.toString("utf8")).title || ""), 80);
+      } catch (e) { /* no title: the guide says YOUTUBE */ }
+      return reply(title ? { video: parsed.video, title } : { video: parsed.video });
+    }
+    let page = "";
+    try {
+      const pagePath = parsed.handle ? "/" + encodeURIComponent(parsed.handle).replace(/^%40/, "@") : "/channel/" + parsed.channel;
+      page = (await getPage(base + pagePath, o.upstreamTimeoutMs, o.maxYoutubePageBytes)).body.toString("utf8");
+    } catch (e) {
+      if (parsed.handle && /HTTP 404/.test(e.message)) return send(res, 400, "NO YOUTUBE CHANNEL FOUND FOR " + parsed.handle.toUpperCase());
+      if (parsed.handle) return send(res, 502, "YOUTUBE DID NOT ANSWER: " + e.message);
+    }
+    const canon = /<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})"/.exec(page);
+    const channel = parsed.channel || (canon && canon[1]);
+    if (!channel) return send(res, 400, "NO YOUTUBE CHANNEL FOUND FOR " + parsed.handle.toUpperCase());
+    const og = /<meta property="og:title" content="([^"]*)"/.exec(page);
+    const title = og ? SCHEMA.sanitize(og[1].replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"'), 80) : "";
+    return reply(title ? { channel, title } : { channel });
+  }
+
   async function handleGeocode(query, res) {
     const name = String(query || "").trim().slice(0, 80);
     if (!name) return send(res, 400, "MISSING SEARCH");
@@ -1342,6 +1426,11 @@ function createApp(opts = {}) {
       if (err || !st.isFile()) return send(res, 404, "NOT FOUND");
       const type = MIME[path.extname(fp).toLowerCase()] || "application/octet-stream";
       const base = { "content-type": type, "cache-control": "no-cache", "accept-ranges": "bytes" };
+      // A page of the station never uses a camera or a microphone, and
+      // nothing framed in it may either. Without this, a framed player that
+      // looks for cameras (YouTube's does) makes Chromium on a Wayland Pi
+      // put the desktop's "Allow app to use the camera?" dialog over the set.
+      if (type.startsWith("text/html")) base["permissions-policy"] = "camera=(), microphone=(), display-capture=()";
       // Range requests: how <video> seeks, and how the broadcast clock joins
       // a file mid-program without downloading everything before the offset.
       const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader || "");
@@ -1385,6 +1474,10 @@ function createApp(opts = {}) {
       }
       if (pathname === "/api/geocode") {
         handleGeocode(u.searchParams.get("q"), res).catch((e) => send(res, 500, "SERVER ERROR: " + e.message));
+        return;
+      }
+      if (pathname === "/api/youtube") {
+        handleYouTube(u.searchParams.get("url"), res).catch((e) => send(res, 500, "SERVER ERROR: " + e.message));
         return;
       }
       if (pathname === "/api/system") {

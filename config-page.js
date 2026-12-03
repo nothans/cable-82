@@ -36,6 +36,11 @@
     ["video", "Video folder"],
     ["guide", "Guide (what is on)"],
     ["external", "External page"],
+    ["youtube", "YouTube video or live"],
+  ];
+  const YOUTUBE_FIT_OPTIONS = [
+    ["fit", "Whole picture (bars top and bottom)"],
+    ["fill", "Fill the screen (crop the sides)"],
   ];
   const OFFAIR_OPTIONS = [
     ["testcard", "Test card"],
@@ -151,6 +156,14 @@
     return [ch.folder || ""];
   }
 
+  // What a youtube row will play, in a line under the address.
+  function youtubeNote(ch) {
+    if (ch.channel) return "Plays the channel's live stream, whenever it is live: " + (ch.title || ch.channel);
+    if (ch.video) return "Plays " + (ch.title ? "“" + ch.title + "”" : "video " + ch.video) + " on a loop.";
+    if (ch.url) return "Not looked up yet: enter the address again.";
+    return "A video link, or a channel's address for whatever it has live.";
+  }
+
   function renderChannels() {
     const host = $("channelList");
     host.innerHTML = "";
@@ -198,6 +211,40 @@
           "aria-label": "External URL",
           onchange: (e) => { ch.url = e.target.value; },
         }));
+      } else if (ch.type === "youtube") {
+        // The address is looked up when it is entered: the server turns an
+        // @handle into its channel id and finds a title for the guide, and
+        // the row says what it found, so a wrong paste shows before saving.
+        const found = el("span", { class: "note" }, youtubeNote(ch));
+        body.appendChild(el("input", {
+          type: "url", style: "flex:1;min-width:14em", value: ch.url || "",
+          placeholder: "https://www.youtube.com/@channel/live  or a video link",
+          "aria-label": "YouTube address",
+          onchange: async (e) => {
+            const url = e.target.value.trim();
+            ch.url = url;
+            delete ch.video; delete ch.channel; delete ch.title;
+            if (!url) { found.textContent = youtubeNote(ch); return; }
+            found.textContent = "Looking it up...";
+            try {
+              const r = await fetch("api/youtube?url=" + encodeURIComponent(url), { cache: "no-store" });
+              if (!r.ok) throw new Error(await r.text());
+              const j = await r.json();
+              if (ch.url !== url) return; // typed over while it was looking
+              if (j.video) ch.video = j.video;
+              if (j.channel) ch.channel = j.channel;
+              if (j.title) ch.title = j.title;
+              found.textContent = youtubeNote(ch);
+            } catch (err) {
+              found.textContent = String(err.message || err).slice(0, 120);
+            }
+          },
+        }));
+        body.appendChild(el("select", {
+          "aria-label": "Picture",
+          onchange: (e) => { ch.fit = e.target.value; },
+        }, YOUTUBE_FIT_OPTIONS.map(([v, label]) => option(v, label, v === (ch.fit || "fit")))));
+        body.appendChild(found);
       } else {
         // video: folder pickers (never a typed path), mode, order, off-air look.
         // Several folders take turns, one program from each, so a block can

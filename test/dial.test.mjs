@@ -868,3 +868,14 @@ test("schema: clock is the station's unless a channel asks for a block, and only
   assert.ok(r.errors.some((e) => e.includes("CHANNEL 6") && e.includes("UNKNOWN CLOCK")));
   assert.deepEqual(S.CLOCK_MODES, ["station", "block"]);
 });
+
+test("the guide names a youtube channel by what it plays", () => {
+  const at = new Date(Date.UTC(2026, 11, 3, 1));
+  const live = { number: 24, type: "youtube", channel: "UCg6VfojYE8k2cTLfA64fOTw", title: "CheerLights", enabled: true };
+  const video = { number: 25, type: "youtube", video: "dQw4w9WgXcQ", title: "SATURDAY MORNING LIVE", enabled: true };
+  const untitled = { number: 26, type: "youtube", video: "dQw4w9WgXcQ", enabled: true };
+  assert.deepEqual(D.programAt(live, null, at, D.EPOCH), { title: "LIVE", kind: "youtube" });
+  assert.deepEqual(D.programAt(video, null, at, D.EPOCH), { title: "SATURDAY MORNING LIVE", kind: "youtube" });
+  assert.deepEqual(D.programAt(untitled, null, at, D.EPOCH), { title: "YOUTUBE", kind: "youtube" });
+  assert.equal(D.programAt(Object.assign({}, live, { enabled: false }), null, at, D.EPOCH), null);
+});

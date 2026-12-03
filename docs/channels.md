@@ -5,12 +5,13 @@ The control room's Channels group is where you build it: add a channel, give it 
 
 ![The Channels group in the control room: five channels on the dial, one with commercial breaks, one scheduled with the week grid below](../images/config-channels.png)
 
-Four kinds of channel:
+Five kinds of channel:
 
 - **Bulletin** - the bundled [Community Bulletin Board](community-board.md). Its lineup is the page rotation.
 - **Video** - a folder of video files under [`channels/`](../channels/README.md), played in order on a *broadcast clock*: the channel's position is computed from the wall clock, so tuning away and back lands you mid-program, like real TV. Play in filename order or shuffled fresh each day. No videos of your own yet? `node channels/fetch-demo-channel.js` downloads **RETRO TV** - eight public-domain films from the Internet Archive's Prelinger collection (Duck and Cover, Design for Dreaming, One Got Fat...) - and you have a channel.
 - **Guide** - **CABLEVUE** on channel 0, the preview channel: a grid of what is on every channel now and next. It reads the same dial and the same broadcast clock the tuner runs on, so it cannot disagree with the picture. A program running long spans its columns, a commercial break is never listed (the guide names the program it sits inside), and the lineup crawls when it is taller than the screen. Its name, tagline, grid, and background live in the control room's **Channel Preview** group, and it follows the same CRT settings the rest of the set does.
 - **External** - any URL in a frame; point one at [ws4kp](https://github.com/netbymatt/ws4kp) for a weather channel.
+- **YouTube** - one YouTube video on a loop, or whatever a YouTube channel has live, full screen with the set's own volume. See [YouTube channels](#youtube-channels).
 
 ![CABLEVUE on channel 0: the wordmark and a running clock over a grid of what is on each channel across three half hours](../images/guide.png)
 
@@ -67,6 +68,29 @@ Transformers and the Turtles every Saturday from 9 to 11, with 1980s commercials
 ```
 
 A 22-minute episode at 8 minutes is cut into three acts, so it airs with three breaks of three spots, the last one leading into the other show.
+
+## YouTube channels
+
+A YouTube channel plays one of two things:
+
+- **A video**, from any watch, youtu.be, live, embed, or shorts link. It plays on a loop.
+- **A channel's live stream**, from the channel's address (`https://www.youtube.com/@cheerlights/live`, a `/channel/UC...` link, or the bare channel id). It plays whatever the channel has live, so it follows the channel from one broadcast to the next without an edit.
+
+Paste the address into the channel's row in the control room.
+The station looks it up as you enter it and turns an @handle into the channel's id.
+The row shows what it found (a video's title, or the channel's name), so a wrong paste shows before you save.
+The guide lists a live channel as LIVE and a video by its title.
+
+On the set it behaves like any other channel:
+
+- The volume key sets YouTube's volume, and sound off mutes it. The power key and the channel bug work as usual.
+- A tune shows static until the picture is playing, then holds it a moment longer while YouTube's own title fades, so it never lands on a spinner or a title bar.
+- The picture shows whole inside the 4:3 glass, with bars above and below (`fit`), or fills the glass and crops the sides (`fill`). Fill cuts off anything the stream puts near its left and right edges.
+- A stream that stops to buffer for more than 4 seconds shows static until it plays again. A picture that has not played for 30 seconds gets a fresh player.
+- A live channel with nothing on the air shows the off-air card and looks again every minute. A video YouTube will not play here (removed, private, or not allowed in other players) shows the card with the reason.
+
+The player is YouTube's, loaded from youtube.com the first time a YouTube channel is tuned; a dial without one never contacts YouTube.
+YouTube decides the picture quality from the size of the player, so a 640x480 set gets a stream sized for it.
 
 ## Channels on another drive
 

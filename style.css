@@ -259,7 +259,7 @@ html, body { height: 100%; background: var(--letterbox); }
 /* Channel layers sit above the bulletin board inside the same stage. Only
    the visible channel does work; hidden layers are stopped, not paused. */
 
-#video-layer, #card-layer, #external-layer, #guide-layer {
+#video-layer, #youtube-layer, #card-layer, #external-layer, #guide-layer {
   position: absolute;
   inset: 0;
   z-index: 40;
@@ -272,6 +272,15 @@ html, body { height: 100%; background: var(--letterbox); }
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+/* The player's frame is sized by youtube.js (fit or fill); it never takes a
+   pointer, so nothing of YouTube's can be hovered into view. */
+#youtube-layer { overflow: hidden; }
+#youtube-layer iframe {
+  position: absolute;
+  border: 0;
+  pointer-events: none;
 }
 
 #external-layer iframe {

@@ -66,7 +66,7 @@ The guide lists it with the other channels, now and next, half hour by half hour
 - Tuning from the keyboard, a USB gamepad or joystick, the phone remote at `/remote-control`, or `POST /api/tune`.
 - The control room at `/config`: every setting on one page with one Save, picked up by the set at once.
 - Output made for CRTs (4:3, per-axis overscan, a broadcast-safe palette) and a drawn faux CRT console for flat panels.
-- Any web page as a channel, such as [ws4kp](https://github.com/netbymatt/ws4kp) for weather.
+- Any web page as a channel, such as [ws4kp](https://github.com/netbymatt/ws4kp) for weather, and any YouTube video or live stream, played with the set's own volume.
 
 | Jarvis | The control room | The remote |
 | :---: | :---: | :---: |
